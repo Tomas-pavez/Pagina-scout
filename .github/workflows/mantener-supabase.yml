@@ -1,0 +1,40 @@
+name: Mantener Supabase activo
+
+# El plan gratis de Supabase pausa los proyectos con 1 semana sin actividad.
+# Esta tarea hace una consulta pública de solo lectura cada 2 días.
+# Si falla, GitHub avisa por correo. GitHub desactiva las tareas programadas tras
+# 60 días sin cambios en el repositorio: se reactivan en la pestaña Actions.
+
+on:
+  schedule:
+    - cron: '23 13 */2 * *'
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/mantener-supabase.yml']
+
+permissions: {}
+
+jobs:
+  consulta:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Consultar la base de datos
+        env:
+          SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
+          SUPABASE_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
+        run: |
+          for intento in 1 2 3 4 5; do
+            codigo=$(curl -s -m 30 -o respuesta.json -w '%{http_code}' \
+              "${SUPABASE_URL%/}/rest/v1/records?select=id&collection=eq.settings&limit=1" \
+              -H "apikey: $SUPABASE_KEY") || true
+            echo "Intento $intento: código $codigo"
+            if [ "$codigo" = "200" ]; then
+              echo "Supabase respondió bien."
+              exit 0
+            fi
+            sleep 45
+          done
+          echo "::error::Supabase no responde. Si el proyecto está pausado, entra a supabase.com y pulsa Restore project."
+          exit 1
